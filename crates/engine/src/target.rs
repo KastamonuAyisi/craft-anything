@@ -145,13 +145,11 @@ pub fn looks_like_text(bytes: &[u8]) -> bool {
         return false;
     }
     let cut_at_end = bytes.len() > SNIFF;
-    let mut chunks = head.utf8_chunks().peekable();
-    while let Some(chunk) = chunks.next() {
-        // The window may end inside a character; only that last sequence may be incomplete.
-        let last = chunks.peek().is_none();
-        if !chunk.invalid().is_empty() && !(last && cut_at_end && chunk.invalid().len() < 4) {
-            return false;
-        }
+    // A genuinely incomplete UTF-8 sequence is allowed only at a truncated window edge.
+    if let Err(error) = std::str::from_utf8(head)
+        && !(cut_at_end && error.error_len().is_none())
+    {
+        return false;
     }
     let control = head.iter().filter(|b| b.is_ascii_control() && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b)).count();
     control.saturating_mul(100) <= head.len()
