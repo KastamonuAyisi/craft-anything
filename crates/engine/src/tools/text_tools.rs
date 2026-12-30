@@ -364,6 +364,53 @@ mod tests {
     }
 
     #[test]
+    fn page_byte_limit_includes_the_first_line_separator() {
+        let ascii = "x".repeat(PAGE_BYTES);
+        let pg = super::page([ascii.as_str(), "next"].into_iter(), 0, 2);
+        assert_eq!(pg.text.len(), PAGE_BYTES);
+        assert_eq!(pg.lines, 1);
+        assert_eq!(pg.cut, vec![1]);
+        assert!(pg.text.ends_with('\n'));
+        let next = super::page([ascii.as_str(), "next"].into_iter(), 1, 2);
+        assert_eq!(next.text, "next\n");
+        assert!(next.cut.is_empty());
+    }
+
+    #[test]
+    fn page_defers_a_line_when_only_its_separator_would_overflow() {
+        let wide = "x".repeat(PAGE_BYTES - 2);
+        let pg = super::page(["a", wide.as_str()].into_iter(), 0, 2);
+        assert_eq!(pg.text.len(), 2);
+        assert_eq!(pg.text, "a\n");
+        assert_eq!(pg.lines, 1);
+        assert!(pg.full);
+        assert!(pg.cut.is_empty());
+        let next = super::page(["a", wide.as_str()].into_iter(), 1, 2);
+        assert_eq!(next.text.len(), PAGE_BYTES - 1);
+        assert_eq!(next.lines, 1);
+        assert!(next.cut.is_empty());
+    }
+
+    #[test]
+    fn page_accepts_a_line_when_its_separator_exactly_fits() {
+        let wide = "x".repeat(PAGE_BYTES - 3);
+        let pg = super::page(["a", wide.as_str()].into_iter(), 0, 2);
+        assert_eq!(pg.text.len(), PAGE_BYTES);
+        assert_eq!(pg.lines, 2);
+        assert!(!pg.full);
+        assert!(pg.cut.is_empty());
+    }
+
+    #[test]
+    fn page_preserves_a_multibyte_character_boundary() {
+        let wide = format!("{}é", "x".repeat(PAGE_BYTES - 2));
+        let pg = super::page([wide.as_str()].into_iter(), 0, 1);
+        assert_eq!(pg.text.len(), PAGE_BYTES - 1);
+        assert_eq!(pg.cut, vec![1]);
+        assert!(pg.text.ends_with('\n'));
+    }
+
+    #[test]
     fn refuses_a_relative_path() {
         call_err(&engine(), "core_text_read", json!({"path": "notes.md"}));
     }
