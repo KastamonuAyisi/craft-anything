@@ -359,6 +359,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn text_sniff_distinguishes_invalid_bytes_from_a_split_character() {
+        let cases: &[(&[u8], &[u8], bool)] = &[
+            (&[0xff], &[b'x'], false),
+            (&[0x80], &[b'x'], false),
+            (&[0xc0], &[b'x'], false),
+            (&[0xf5], &[b'x'], false),
+            (&[0xe0, 0x80], &[0x80], false),
+            (&[0xed, 0xa0], &[0x80], false),
+            (&[0xf4, 0x90], &[0x80, 0x80], false),
+            (&[0xe2, b'x'], &[b'x'], false),
+            (&[0xc3], &[0xa9], true),
+            (&[0xe2], &[0x82, 0xac], true),
+            (&[0xe2, 0x82], &[0xac], true),
+            (&[0xf0], &[0x9f, 0x98, 0x80], true),
+            (&[0xf0, 0x9f], &[0x98, 0x80], true),
+            (&[0xf0, 0x9f, 0x98], &[0x80], true),
+            // The input itself ends in an unfinished sequence, rather than the sniff window.
+            (&[0xe2, 0x82], &[], false),
+            // An invalid byte past the sniff window is deliberately not inspected.
+            (&[b'a'], &[0xff], true),
+        ];
+        for (tail, beyond, expected) in cases {
+            let mut bytes = vec![b'a'; 8 * 1024 - tail.len()];
+            bytes.extend_from_slice(tail);
+            bytes.extend_from_slice(beyond);
+            assert_eq!(looks_like_text(&bytes), *expected, "tail={tail:02x?}, beyond={beyond:02x?}");
+        }
+    }
+
+    #[test]
     fn sniffs_common_magics() {
         assert_eq!(sniff(b"\x7fELF\x02\x01", "a"), TargetKind::Elf);
         assert_eq!(sniff(b"\0asm\x01\0\0\0", "m"), TargetKind::Wasm);
